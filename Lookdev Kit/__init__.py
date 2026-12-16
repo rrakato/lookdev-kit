@@ -349,7 +349,10 @@ class EVP_OT_save_render(bpy.types.Operator):
     def execute(self, context):
         scene = context.scene
         img = bpy.data.images.get("Render Result")
-        if img is None or not img.has_data:
+        # Nekontrolovat img.has_data: u Render Resultu je True jen když ho
+        # zrovna zobrazuje Image Editor. save_render si data vezme z renderu
+        # sám a když render není, vyhodí výjimku.
+        if img is None:
             self.report({'ERROR'}, "No render result – render first (F12)")
             return {'CANCELLED'}
         path = output_filepath(scene)
@@ -359,7 +362,11 @@ class EVP_OT_save_render(bpy.types.Operator):
                 os.makedirs(folder, exist_ok=True)
             img.save_render(filepath=path, scene=scene)
         except Exception as e:
-            self.report({'ERROR'}, f"Save failed: {e}")
+            msg = str(e).lower()
+            if "no render result" in msg or "does not have any image data" in msg:
+                self.report({'ERROR'}, "No render result in the current slot – render first (F12)")
+            else:
+                self.report({'ERROR'}, f"Save failed: {e}")
             return {'CANCELLED'}
         self.report({'INFO'}, f"Saved: {path}")
         return {'FINISHED'}
