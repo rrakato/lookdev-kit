@@ -915,7 +915,6 @@ class EVP_LookdevPanel:
     bl_region_type = 'UI'
     bl_category = "Lookdev"
     bl_label = "Lookdev"
-    bl_options = {'HIDE_HEADER'}
 
     def draw(self, context):
         layout = self.layout
