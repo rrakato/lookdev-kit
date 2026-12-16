@@ -119,7 +119,7 @@ class EVP_AddonPreferences(bpy.types.AddonPreferences):
 
         box = layout.box()
         box.label(text="Section Order", icon='SORTSIZE')
-        labels = {k: label for k, label, _ in SECTIONS}
+        labels = {s[0]: s[1] for s in SECTIONS}
         order = get_order()
         col = box.column(align=True)
         for i, key in enumerate(order):
@@ -204,68 +204,41 @@ class EVP_OT_render_preset(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class EVP_RenderPresetsPanel:
-    bl_region_type = 'UI'
-    bl_category = "Lookdev"
-    bl_label = "Render Presets"
-
-    def draw(self, context):
-        row = self.layout.row(align=True)
-        scene = context.scene
-        for label, scale, den in RENDER_PRESETS:
-            cyc = getattr(scene, "cycles", None)
-            active = (scene.render.resolution_percentage == scale
-                      and (cyc is None or (cyc.use_denoising and cyc.denoiser == den)))
-            op = row.operator(EVP_OT_render_preset.bl_idname, text=label, depress=active)
-            op.scale = scale
-            op.denoiser = den
-
-
-class VIEW3D_PT_evp_render_presets(EVP_RenderPresetsPanel, bpy.types.Panel):
-    bl_space_type = 'VIEW_3D'
-
-
-class IMAGE_PT_evp_render_presets(EVP_RenderPresetsPanel, bpy.types.Panel):
-    bl_space_type = 'IMAGE_EDITOR'
-
-
-class EVP_RenderPanel:
-    bl_region_type = 'UI'
-    bl_category = "Lookdev"
-    bl_label = "Render"
-
-    def draw(self, context):
-        layout = self.layout
-        layout.use_property_split = True
-        layout.use_property_decorate = False
-        scene = context.scene
-
-        layout.prop(scene.render, "resolution_percentage", text="Render Scale")
-        layout.prop(scene.view_settings, "exposure", text="Exposure", slider=True)
-        layout.prop(scene.view_settings, "gamma", text="Gamma", slider=True)
-
+def draw_render_presets(layout, context):
+    row = layout.row(align=True)
+    scene = context.scene
+    for label, scale, den in RENDER_PRESETS:
         cyc = getattr(scene, "cycles", None)
-        if cyc is not None:
-            row = split_row(layout, "Denoiser")
-            row.active = scene.render.engine == 'CYCLES'
-            row.prop(cyc, "use_denoising", text="")
-            sub = row.row(align=True)
-            sub.active = cyc.use_denoising
-            sub.prop(cyc, "denoiser", text="")
+        active = (scene.render.resolution_percentage == scale
+                  and (cyc is None or (cyc.use_denoising and cyc.denoiser == den)))
+        op = row.operator(EVP_OT_render_preset.bl_idname, text=label, depress=active)
+        op.scale = scale
+        op.denoiser = den
 
-        row = split_row(layout, "Render Ding")
-        row.prop(scene, "evp_render_ding", text="")
+
+def draw_render(layout, context):
+    layout.use_property_split = True
+    layout.use_property_decorate = False
+    scene = context.scene
+
+    layout.prop(scene.render, "resolution_percentage", text="Render Scale")
+    layout.prop(scene.view_settings, "exposure", text="Exposure", slider=True)
+    layout.prop(scene.view_settings, "gamma", text="Gamma", slider=True)
+
+    cyc = getattr(scene, "cycles", None)
+    if cyc is not None:
+        row = split_row(layout, "Denoiser")
+        row.active = scene.render.engine == 'CYCLES'
+        row.prop(cyc, "use_denoising", text="")
         sub = row.row(align=True)
-        sub.enabled = scene.evp_render_ding
-        sub.operator(EVP_OT_test_ding.bl_idname, text="", icon='PLAY')
+        sub.active = cyc.use_denoising
+        sub.prop(cyc, "denoiser", text="")
 
-
-class VIEW3D_PT_evp_render(EVP_RenderPanel, bpy.types.Panel):
-    bl_space_type = 'VIEW_3D'
-
-
-class IMAGE_PT_evp_render(EVP_RenderPanel, bpy.types.Panel):
-    bl_space_type = 'IMAGE_EDITOR'
+    row = split_row(layout, "Render Ding")
+    row.prop(scene, "evp_render_ding", text="")
+    sub = row.row(align=True)
+    sub.enabled = scene.evp_render_ding
+    sub.operator(EVP_OT_test_ding.bl_idname, text="", icon='PLAY')
 
 
 # ---------------------------------------------------------------------------
@@ -408,56 +381,42 @@ class EVP_OT_set_format(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class EVP_OutputPanel:
-    bl_region_type = 'UI'
-    bl_category = "Lookdev"
-    bl_label = "Output"
+def draw_output(layout, context):
+    scene = context.scene
+    img = scene.render.image_settings
 
-    def draw(self, context):
-        layout = self.layout
-        scene = context.scene
-        img = scene.render.image_settings
+    col = layout.column()
+    col.use_property_split = True
+    col.use_property_decorate = False
+    col.prop(scene, "evp_out_dir", text="Path")
 
-        col = layout.column()
-        col.use_property_split = True
-        col.use_property_decorate = False
-        col.prop(scene, "evp_out_dir", text="Path")
+    layout.label(text="File Name")
+    col = layout.column(align=True)
+    for i, part in enumerate(scene.evp_name_parts):
+        row = col.row(align=True)
+        row.prop(part, "text", text="")
+        op = row.operator(EVP_OT_name_part_remove.bl_idname, text="", icon='REMOVE')
+        op.index = i
+    col.operator(EVP_OT_name_part_add.bl_idname, text="", icon='ADD')
 
-        layout.label(text="File Name")
-        col = layout.column(align=True)
-        for i, part in enumerate(scene.evp_name_parts):
-            row = col.row(align=True)
-            row.prop(part, "text", text="")
-            op = row.operator(EVP_OT_name_part_remove.bl_idname, text="", icon='REMOVE')
-            op.index = i
-        col.operator(EVP_OT_name_part_add.bl_idname, text="", icon='ADD')
+    fname = output_filename(scene)
+    box = layout.box()
+    if fname:
+        box.label(text=fname, icon='FILE_IMAGE')
+    else:
+        box.operator(EVP_OT_filename_hint.bl_idname, text="Setup filename",
+                     icon='INFO', emboss=False)
 
-        fname = output_filename(scene)
-        box = layout.box()
-        if fname:
-            box.label(text=fname, icon='FILE_IMAGE')
-        else:
-            box.operator(EVP_OT_filename_hint.bl_idname, text="Setup filename",
-                         icon='INFO', emboss=False)
+    row = layout.row(align=True)
+    media = getattr(img, "media_type", None)
+    is_exr = img.file_format == 'OPEN_EXR_MULTILAYER' or media == 'MULTI_LAYER_IMAGE'
+    is_png = img.file_format == 'PNG' and not is_exr
+    op = row.operator(EVP_OT_set_format.bl_idname, text="PNG", depress=is_png)
+    op.fmt = 'PNG'
+    op = row.operator(EVP_OT_set_format.bl_idname, text="EXR", depress=is_exr)
+    op.fmt = 'EXR'
 
-        row = layout.row(align=True)
-        media = getattr(img, "media_type", None)
-        is_exr = img.file_format == 'OPEN_EXR_MULTILAYER' or media == 'MULTI_LAYER_IMAGE'
-        is_png = img.file_format == 'PNG' and not is_exr
-        op = row.operator(EVP_OT_set_format.bl_idname, text="PNG", depress=is_png)
-        op.fmt = 'PNG'
-        op = row.operator(EVP_OT_set_format.bl_idname, text="EXR", depress=is_exr)
-        op.fmt = 'EXR'
-
-        layout.operator(EVP_OT_save_render.bl_idname, text="Save", icon='FILE_TICK')
-
-
-class VIEW3D_PT_evp_output(EVP_OutputPanel, bpy.types.Panel):
-    bl_space_type = 'VIEW_3D'
-
-
-class IMAGE_PT_evp_output(EVP_OutputPanel, bpy.types.Panel):
-    bl_space_type = 'IMAGE_EDITOR'
+    layout.operator(EVP_OT_save_render.bl_idname, text="Save", icon='FILE_TICK')
 
 
 class OBJECT_OT_evp_copy_transform(bpy.types.Operator):
@@ -492,71 +451,50 @@ class OBJECT_OT_evp_copy_transform(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class VIEW3D_PT_evp_transformation(bpy.types.Panel):
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "Lookdev"
-    bl_label = "Transformation"
-
-    def draw(self, context):
-        layout = self.layout
-        row = layout.row(align=True)
-        op = row.operator(OBJECT_OT_evp_copy_transform.bl_idname, text="Copy Location")
-        op.what = 'LOC'
-        op = row.operator(OBJECT_OT_evp_copy_transform.bl_idname, text="Copy Rotation")
-        op.what = 'ROT'
-        row = layout.row(align=True)
-        op = row.operator("object.origin_set", text="Origin to 3D Cursor", icon='PIVOT_CURSOR')
-        op.type = 'ORIGIN_CURSOR'
-        # Origin to Geometry se středem podle bounding boxu (nezávisí na pivot pointu)
-        op = row.operator("object.origin_set", text="Origin to Bounding Box", icon='PIVOT_BOUNDBOX')
-        op.type = 'ORIGIN_GEOMETRY'
-        op.center = 'BOUNDS'
+def draw_transformation(layout, context):
+    row = layout.row(align=True)
+    op = row.operator(OBJECT_OT_evp_copy_transform.bl_idname, text="Copy Location")
+    op.what = 'LOC'
+    op = row.operator(OBJECT_OT_evp_copy_transform.bl_idname, text="Copy Rotation")
+    op.what = 'ROT'
+    row = layout.row(align=True)
+    op = row.operator("object.origin_set", text="Origin to 3D Cursor", icon='PIVOT_CURSOR')
+    op.type = 'ORIGIN_CURSOR'
+    # Origin to Geometry se středem podle bounding boxu (nezávisí na pivot pointu)
+    op = row.operator("object.origin_set", text="Origin to Bounding Box", icon='PIVOT_BOUNDBOX')
+    op.type = 'ORIGIN_GEOMETRY'
+    op.center = 'BOUNDS'
 
 
-class VIEW3D_PT_evp_ray_visibility(bpy.types.Panel):
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "Lookdev"
-    bl_label = "Ray Visibility"
+def draw_ray_visibility(layout, context):
+    ob = context.active_object
+    if ob is None or not hasattr(ob, "visible_camera"):
+        layout.label(text="Select object", icon='INFO')
+        return
 
-    def draw(self, context):
-        layout = self.layout
-        ob = context.active_object
-        if ob is None or not hasattr(ob, "visible_camera"):
-            layout.label(text="Select object", icon='INFO')
-            return
-
-        layout.label(text=ob.name, icon='OBJECT_DATA')
-        col = layout.column(align=True)
-        col.prop(ob, "visible_camera", text="Camera")
-        col.prop(ob, "visible_diffuse", text="Diffuse")
-        col.prop(ob, "visible_glossy", text="Glossy")
-        col.prop(ob, "visible_transmission", text="Transmission")
-        col.prop(ob, "visible_volume_scatter", text="Volume Scatter")
+    layout.label(text=ob.name, icon='OBJECT_DATA')
+    col = layout.column(align=True)
+    col.prop(ob, "visible_camera", text="Camera")
+    col.prop(ob, "visible_diffuse", text="Diffuse")
+    col.prop(ob, "visible_glossy", text="Glossy")
+    col.prop(ob, "visible_transmission", text="Transmission")
+    col.prop(ob, "visible_volume_scatter", text="Volume Scatter")
 
 
-class VIEW3D_PT_light_ev(bpy.types.Panel):
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "Lookdev"
-    bl_label = "Light"
+def draw_light(layout, context):
+    ob = context.active_object
+    if not (ob and ob.type == 'LIGHT'):
+        layout.label(text="Select light", icon='INFO')
+        return
 
-    def draw(self, context):
-        layout = self.layout
-        ob = context.active_object
-        if not (ob and ob.type == 'LIGHT'):
-            layout.label(text="Select light", icon='INFO')
-            return
+    layout.label(text=ob.name, icon='LIGHT')
+    layout.prop(ob.data, "energy", text="Power")
 
-        layout.label(text=ob.name, icon='LIGHT')
-        layout.prop(ob.data, "energy", text="Power")
-
-        row = layout.row(align=True)
-        for ev, label in ((-1.0, "-1 EV"), (-0.5, "-0.5 EV"),
-                          (0.5, "+0.5 EV"), (1.0, "+1 EV")):
-            op = row.operator(LIGHT_OT_ev_step.bl_idname, text=label)
-            op.ev = ev
+    row = layout.row(align=True)
+    for ev, label in ((-1.0, "-1 EV"), (-0.5, "-0.5 EV"),
+                      (0.5, "+0.5 EV"), (1.0, "+1 EV")):
+        op = row.operator(LIGHT_OT_ev_step.bl_idname, text=label)
+        op.ev = ev
 
 
 def draw_linking(layout, ll, prop, new_op, link_op, select_op):
@@ -576,34 +514,21 @@ def draw_linking(layout, ll, prop, new_op, link_op, select_op):
     row.operator(select_op, text="", icon='RESTRICT_SELECT_OFF')
 
 
-class VIEW3D_PT_light_linking(bpy.types.Panel):
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "Lookdev"
-    bl_label = "Light Linking"
-    bl_parent_id = "VIEW3D_PT_light_ev"
+def draw_light_linking(layout, context):
+    ll = context.active_object.light_linking
 
-    @classmethod
-    def poll(cls, context):
-        ob = context.active_object
-        return ob is not None and ob.type == 'LIGHT' and hasattr(ob, "light_linking")
+    layout.label(text="Light Receivers")
+    draw_linking(layout, ll, "receiver_collection",
+                 "object.light_linking_receiver_collection_new",
+                 "object.light_linking_receivers_link",
+                 "object.light_linking_receivers_select")
 
-    def draw(self, context):
-        layout = self.layout
-        ll = context.active_object.light_linking
-
-        layout.label(text="Light Receivers")
-        draw_linking(layout, ll, "receiver_collection",
-                     "object.light_linking_receiver_collection_new",
-                     "object.light_linking_receivers_link",
-                     "object.light_linking_receivers_select")
-
-        layout.separator()
-        layout.label(text="Light Blockers")
-        draw_linking(layout, ll, "blocker_collection",
-                     "object.light_linking_blocker_collection_new",
-                     "object.light_linking_blockers_link",
-                     "object.light_linking_blockers_select")
+    layout.separator()
+    layout.label(text="Light Blockers")
+    draw_linking(layout, ll, "blocker_collection",
+                 "object.light_linking_blocker_collection_new",
+                 "object.light_linking_blockers_link",
+                 "object.light_linking_blockers_select")
 
 
 # ---------------------------------------------------------------------------
@@ -902,77 +827,81 @@ class EVP_OT_copy_hex(bpy.types.Operator):
 # Kapátko – panely
 # ---------------------------------------------------------------------------
 
-class VIEW3D_PT_evp_color_picker(bpy.types.Panel):
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "Lookdev"
-    bl_label = "Color Picker"
+def draw_color_picker(layout, context):
+    cp = context.scene.evp_color
 
-    def draw(self, context):
-        layout = self.layout
-        cp = context.scene.evp_color
+    row = layout.row(align=True)
+    split = row.split(factor=0.65, align=True)
+    split.prop(cp, "color_avg", text="")
+    split.prop(cp, "color_px", text="")
+    picking = context.window_manager.evp_picking
+    op = row.operator(EVP_OT_pick_color.bl_idname, text="", icon='EYEDROPPER',
+                      depress=picking == 'PX')
+    op.mode = 'PX'
 
-        row = layout.row(align=True)
-        split = row.split(factor=0.65, align=True)
-        split.prop(cp, "color_avg", text="")
-        split.prop(cp, "color_px", text="")
-        picking = context.window_manager.evp_picking
-        op = row.operator(EVP_OT_pick_color.bl_idname, text="", icon='EYEDROPPER',
-                          depress=picking == 'PX')
-        op.mode = 'PX'
-
-        row = layout.row(align=True)
-        row.prop(cp, "sample_px", text="Sample px", slider=True)
-        op = row.operator(EVP_OT_pick_color.bl_idname, text="", icon='EYEDROPPER',
-                          depress=picking == 'AVG')
-        op.mode = 'AVG'
+    row = layout.row(align=True)
+    row.prop(cp, "sample_px", text="Sample px", slider=True)
+    op = row.operator(EVP_OT_pick_color.bl_idname, text="", icon='EYEDROPPER',
+                      depress=picking == 'AVG')
+    op.mode = 'AVG'
 
 
-class VIEW3D_PT_evp_color_sliders(bpy.types.Panel):
-    bl_space_type = 'VIEW_3D'
-    bl_region_type = 'UI'
-    bl_category = "Lookdev"
-    bl_label = "Color Sliders"
+def draw_color_sliders(layout, context):
+    cp = context.scene.evp_color
 
-    def draw(self, context):
-        layout = self.layout
-        cp = context.scene.evp_color
+    layout.row().prop(cp, "slider_mode", expand=True)
+    col = layout.column(align=True)
+    if cp.slider_mode == 'HSV':
+        col.prop(cp, "hsv_h", text="H:", slider=True)
+        col.prop(cp, "hsv_s", text="S:", slider=True)
+        col.prop(cp, "hsv_v", text="V:", slider=True)
+    elif cp.slider_mode == 'RGB':
+        col.prop(cp, "rgb_r", text="R:", slider=True)
+        col.prop(cp, "rgb_g", text="G:", slider=True)
+        col.prop(cp, "rgb_b", text="B:", slider=True)
+    else:
+        col.prop(cp, "lab_l", text="L:", slider=True)
+        col.prop(cp, "lab_a", text="a:", slider=True)
+        col.prop(cp, "lab_b", text="b:", slider=True)
 
-        layout.row().prop(cp, "slider_mode", expand=True)
-        col = layout.column(align=True)
-        if cp.slider_mode == 'HSV':
-            col.prop(cp, "hsv_h", text="H:", slider=True)
-            col.prop(cp, "hsv_s", text="S:", slider=True)
-            col.prop(cp, "hsv_v", text="V:", slider=True)
-        elif cp.slider_mode == 'RGB':
-            col.prop(cp, "rgb_r", text="R:", slider=True)
-            col.prop(cp, "rgb_g", text="G:", slider=True)
-            col.prop(cp, "rgb_b", text="B:", slider=True)
-        else:
-            col.prop(cp, "lab_l", text="L:", slider=True)
-            col.prop(cp, "lab_a", text="a:", slider=True)
-            col.prop(cp, "lab_b", text="b:", slider=True)
-
-        r, g, b = (round(c * 255) for c in _col(cp))
-        hexcode = f"#{r:02X}{g:02X}{b:02X}"
-        op = layout.operator(EVP_OT_copy_hex.bl_idname, text=hexcode, icon='COPYDOWN')
-        op.hex = hexcode
+    r, g, b = (round(c * 255) for c in _col(cp))
+    hexcode = f"#{r:02X}{g:02X}{b:02X}"
+    op = layout.operator(EVP_OT_copy_hex.bl_idname, text=hexcode, icon='COPYDOWN')
+    op.hex = hexcode
 
 
 # ---------------------------------------------------------------------------
 
-# Oddíly panelu – pořadí si uživatel nastaví v preferencích
+# Oddíly panelu – pořadí si uživatel nastaví v preferencích.
+# Kreslí se jako layout panely uvnitř jednoho panelu "Lookdev", takže pořadí
+# určuje čistě kód. (Samostatné panely s bl_order nešly přeřadit: Blender si
+# pořadí drží v instancích panelů v každé oblasti a ukládá ho do .blend.)
+def _light_with_linking(context):
+    ob = context.active_object
+    return ob is not None and ob.type == 'LIGHT' and hasattr(ob, "light_linking")
+
+
+def draw_light_section(layout, context):
+    draw_light(layout, context)
+    if _light_with_linking(context):
+        header, body = layout.panel("evp_light_linking", default_closed=True)
+        header.label(text="Light Linking")
+        if body is not None:
+            draw_light_linking(body, context)
+
+
+# (klíč, popisek, kreslicí funkce, editory kde se zobrazuje)
 SECTIONS = (
-    ('PRESETS', "Render Presets", (VIEW3D_PT_evp_render_presets, IMAGE_PT_evp_render_presets)),
-    ('RENDER', "Render", (VIEW3D_PT_evp_render, IMAGE_PT_evp_render)),
-    ('OUTPUT', "Output", (VIEW3D_PT_evp_output, IMAGE_PT_evp_output)),
-    ('TRANSFORM', "Transformation", (VIEW3D_PT_evp_transformation,)),
-    ('RAYVIS', "Ray Visibility", (VIEW3D_PT_evp_ray_visibility,)),
-    ('LIGHT', "Light", (VIEW3D_PT_light_ev, VIEW3D_PT_light_linking)),
-    ('PICKER', "Color Picker", (VIEW3D_PT_evp_color_picker,)),
-    ('SLIDERS', "Color Sliders", (VIEW3D_PT_evp_color_sliders,)),
+    ('PRESETS', "Render Presets", draw_render_presets, {'VIEW_3D', 'IMAGE_EDITOR'}),
+    ('RENDER', "Render", draw_render, {'VIEW_3D', 'IMAGE_EDITOR'}),
+    ('OUTPUT', "Output", draw_output, {'VIEW_3D', 'IMAGE_EDITOR'}),
+    ('TRANSFORM', "Transformation", draw_transformation, {'VIEW_3D'}),
+    ('RAYVIS', "Ray Visibility", draw_ray_visibility, {'VIEW_3D'}),
+    ('LIGHT', "Light", draw_light_section, {'VIEW_3D'}),
+    ('PICKER', "Color Picker", draw_color_picker, {'VIEW_3D'}),
+    ('SLIDERS', "Color Sliders", draw_color_sliders, {'VIEW_3D'}),
 )
-DEFAULT_ORDER = [k for k, _, _ in SECTIONS]
+DEFAULT_ORDER = [s[0] for s in SECTIONS]
 
 
 def get_order():
@@ -982,29 +911,32 @@ def get_order():
     return keys + [k for k in DEFAULT_ORDER if k not in keys]
 
 
-_registered_panels = []
+class EVP_LookdevPanel:
+    bl_region_type = 'UI'
+    bl_category = "Lookdev"
+    bl_label = "Lookdev"
+    bl_options = {'HIDE_HEADER'}
+
+    def draw(self, context):
+        layout = self.layout
+        space = context.space_data.type
+        by_key = {k: (label, fn, spaces) for k, label, fn, spaces in SECTIONS}
+        for key in get_order():
+            label, fn, spaces = by_key[key]
+            if space not in spaces:
+                continue
+            header, body = layout.panel(f"evp_{key.lower()}")
+            header.label(text=label)
+            if body is not None:
+                fn(body, context)
 
 
-def unregister_panels():
-    global _registered_panels
-    for cls in reversed(_registered_panels):
-        try:
-            bpy.utils.unregister_class(cls)
-        except Exception:
-            pass
-    _registered_panels = []
+class VIEW3D_PT_evp_lookdev(EVP_LookdevPanel, bpy.types.Panel):
+    bl_space_type = 'VIEW_3D'
 
 
-def register_panels():
-    """Zaregistruje panely v pořadí z preferencí (bl_order + pořadí registrace)."""
-    global _registered_panels
-    unregister_panels()
-    by_key = {k: panels for k, _, panels in SECTIONS}
-    for i, key in enumerate(get_order()):
-        for cls in by_key[key]:
-            cls.bl_order = i
-            bpy.utils.register_class(cls)
-            _registered_panels.append(cls)
+class IMAGE_PT_evp_lookdev(EVP_LookdevPanel, bpy.types.Panel):
+    bl_space_type = 'IMAGE_EDITOR'
 
 
 def _redraw_all(context):
@@ -1030,7 +962,6 @@ class EVP_OT_section_move(bpy.types.Operator):
         if 0 <= j < len(order):
             order[i], order[j] = order[j], order[i]
             _prefs().section_order = ",".join(order)
-            register_panels()
             _redraw_all(context)
         return {'FINISHED'}
 
@@ -1042,7 +973,6 @@ class EVP_OT_section_reset(bpy.types.Operator):
 
     def execute(self, context):
         _prefs().section_order = ""
-        register_panels()
         _redraw_all(context)
         return {'FINISHED'}
 
@@ -1064,13 +994,14 @@ classes = (
     EVP_ColorProps,
     EVP_OT_pick_color,
     EVP_OT_copy_hex,
+    VIEW3D_PT_evp_lookdev,
+    IMAGE_PT_evp_lookdev,
 )
 
 
 def register():
     for c in classes:
         bpy.utils.register_class(c)
-    register_panels()
     bpy.types.Scene.evp_color = bpy.props.PointerProperty(type=EVP_ColorProps)
     # Stav nabírání – na WindowManageru, neukládá se do souboru
     bpy.types.WindowManager.evp_picking = bpy.props.EnumProperty(
@@ -1093,7 +1024,6 @@ def unregister():
     del bpy.types.Scene.evp_out_dir
     del bpy.types.WindowManager.evp_picking
     del bpy.types.Scene.evp_color
-    unregister_panels()
     for c in reversed(classes):
         bpy.utils.unregister_class(c)
 
