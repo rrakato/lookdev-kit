@@ -585,6 +585,8 @@ class EVP_OT_find_missing(bpy.types.Operator):
         if skipped:
             msg += f", {skipped} folder(s) not found"
         self.report({'WARNING'} if after else {'INFO'}, msg)
+        if found:
+            _restart_rendered_viewports(context)
         _redraw_all(context)
         return {'FINISHED'}
 
