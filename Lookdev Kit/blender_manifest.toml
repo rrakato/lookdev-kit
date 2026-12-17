@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "lookdev_kit"
-version = "1.0.14"
+version = "1.0.15"
 name = "Lookdev Kit"
 tagline = "Render, output, light and color tools in the N panel"
 maintainer = "Ota"

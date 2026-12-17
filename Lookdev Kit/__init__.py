@@ -451,7 +451,53 @@ class OBJECT_OT_evp_copy_transform(bpy.types.Operator):
         return {'FINISHED'}
 
 
-def draw_transformation(layout, context):
+class EVP_OT_reload_textures(bpy.types.Operator):
+    """Reload all image textures used in the materials of the selected objects"""
+    bl_idname = "evp.reload_textures"
+    bl_label = "Reload Textures"
+    bl_options = {'REGISTER'}
+
+    @classmethod
+    def poll(cls, context):
+        return len(context.selected_objects) > 0
+
+    def execute(self, context):
+        # Projde materiály vybraných objektů včetně vnořených node groups,
+        # každý obrázek reloadne jen jednou.
+        images = set()
+        seen_trees = set()
+
+        def walk(tree):
+            if tree is None or tree in seen_trees:
+                return
+            seen_trees.add(tree)
+            for node in tree.nodes:
+                img = getattr(node, "image", None)
+                if isinstance(img, bpy.types.Image):
+                    images.add(img)
+                if node.type == 'GROUP':
+                    walk(node.node_tree)
+
+        for ob in context.selected_objects:
+            for slot in getattr(ob, "material_slots", ()):
+                mat = slot.material
+                if mat is not None and mat.use_nodes:
+                    walk(mat.node_tree)
+
+        count = 0
+        for img in images:
+            # Render Result / Viewer / generované obrázky nemají co načíst
+            if img.type != 'IMAGE' or img.source == 'GENERATED':
+                continue
+            img.reload()
+            count += 1
+
+        _redraw_all(context)
+        self.report({'INFO'}, f"Reloaded {count} texture(s)")
+        return {'FINISHED'}
+
+
+def draw_shortcuts(layout, context):
     row = layout.row(align=True)
     op = row.operator(OBJECT_OT_evp_copy_transform.bl_idname, text="Copy Location")
     op.what = 'LOC'
@@ -464,6 +510,8 @@ def draw_transformation(layout, context):
     op = row.operator("object.origin_set", text="Origin to Bounding Box", icon='PIVOT_BOUNDBOX')
     op.type = 'ORIGIN_GEOMETRY'
     op.center = 'BOUNDS'
+    layout.operator(EVP_OT_reload_textures.bl_idname, text="Reload Textures",
+                    icon='FILE_REFRESH')
 
 
 def draw_ray_visibility(layout, context):
@@ -895,7 +943,7 @@ SECTIONS = (
     ('PRESETS', "Render Presets", draw_render_presets, {'VIEW_3D', 'IMAGE_EDITOR'}),
     ('RENDER', "Render", draw_render, {'VIEW_3D', 'IMAGE_EDITOR'}),
     ('OUTPUT', "Output", draw_output, {'VIEW_3D', 'IMAGE_EDITOR'}),
-    ('TRANSFORM', "Transformation", draw_transformation, {'VIEW_3D'}),
+    ('TRANSFORM', "Shortcuts", draw_shortcuts, {'VIEW_3D'}),
     ('RAYVIS', "Ray Visibility", draw_ray_visibility, {'VIEW_3D'}),
     ('LIGHT', "Light", draw_light_section, {'VIEW_3D'}),
     ('PICKER', "Color Picker", draw_color_picker, {'VIEW_3D'}),
@@ -990,6 +1038,7 @@ classes = (
     EVP_OT_filename_hint,
     EVP_OT_set_format,
     OBJECT_OT_evp_copy_transform,
+    EVP_OT_reload_textures,
     EVP_ColorProps,
     EVP_OT_pick_color,
     EVP_OT_copy_hex,
