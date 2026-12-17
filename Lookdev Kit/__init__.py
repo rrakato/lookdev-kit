@@ -451,6 +451,38 @@ class OBJECT_OT_evp_copy_transform(bpy.types.Operator):
         return {'FINISHED'}
 
 
+def _restart_rendered_viewports(context):
+    """Cycles si textury drží v cache celé render session, takže samotný
+    reload se v Rendered viewportu neprojeví. Viewporty v Rendered módu
+    přepneme na Solid a po chvilce zpět – render session se založí znovu
+    a textury načte z disku."""
+    spaces = []
+    for win in context.window_manager.windows:
+        for area in win.screen.areas:
+            if area.type != 'VIEW_3D':
+                continue
+            for space in area.spaces:
+                if space.type == 'VIEW_3D' and space.shading.type == 'RENDERED':
+                    space.shading.type = 'SOLID'
+                    spaces.append(space)
+                    area.tag_redraw()
+    if not spaces:
+        return
+
+    def restore():
+        for space in spaces:
+            try:
+                space.shading.type = 'RENDERED'
+            except ReferenceError:
+                pass  # oblast mezitím zavřená
+        for win in bpy.context.window_manager.windows:
+            for area in win.screen.areas:
+                area.tag_redraw()
+        return None
+
+    bpy.app.timers.register(restore, first_interval=0.2)
+
+
 class EVP_OT_reload_textures(bpy.types.Operator):
     """Reload all image textures used in the materials of the selected objects"""
     bl_idname = "evp.reload_textures"
@@ -478,10 +510,12 @@ class EVP_OT_reload_textures(bpy.types.Operator):
                 if node.type == 'GROUP':
                     walk(node.node_tree)
 
+        materials = set()
         for ob in context.selected_objects:
             for slot in getattr(ob, "material_slots", ()):
                 mat = slot.material
                 if mat is not None and mat.use_nodes:
+                    materials.add(mat)
                     walk(mat.node_tree)
 
         count = 0
@@ -490,8 +524,19 @@ class EVP_OT_reload_textures(bpy.types.Operator):
             if img.type != 'IMAGE' or img.source == 'GENERATED':
                 continue
             img.reload()
+            img.update()
+            img.update_tag()
             count += 1
 
+        # Dát depsgraphu vědět, že se materiály změnily (EEVEE / Material Preview)
+        for mat in materials:
+            mat.update_tag()
+            mat.node_tree.update_tag()
+        for tree in seen_trees:
+            tree.update_tag()
+
+        if count:
+            _restart_rendered_viewports(context)
         _redraw_all(context)
         self.report({'INFO'}, f"Reloaded {count} texture(s)")
         return {'FINISHED'}
