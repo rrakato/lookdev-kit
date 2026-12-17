@@ -483,10 +483,10 @@ def _restart_rendered_viewports(context):
     return len(spaces)
 
 
-class EVP_OT_reload_textures(bpy.types.Operator):
+class EVP_OT_refresh_viewport(bpy.types.Operator):
     """Restart the rendered viewports so changed textures show up (Ctrl+R in Object Mode)"""
-    bl_idname = "evp.reload_textures"
-    bl_label = "Reload Textures"
+    bl_idname = "evp.refresh_viewport"
+    bl_label = "Refresh Viewport"
     bl_options = {'REGISTER'}
 
     def execute(self, context):
@@ -509,7 +509,7 @@ def draw_shortcuts(layout, context):
     op = row.operator("object.origin_set", text="Origin to Bounding Box", icon='PIVOT_BOUNDBOX')
     op.type = 'ORIGIN_GEOMETRY'
     op.center = 'BOUNDS'
-    layout.operator(EVP_OT_reload_textures.bl_idname, text="Reload Textures",
+    layout.operator(EVP_OT_refresh_viewport.bl_idname, text="Refresh Viewport",
                     icon='FILE_REFRESH')
 
 
@@ -1037,7 +1037,7 @@ classes = (
     EVP_OT_filename_hint,
     EVP_OT_set_format,
     OBJECT_OT_evp_copy_transform,
-    EVP_OT_reload_textures,
+    EVP_OT_refresh_viewport,
     EVP_ColorProps,
     EVP_OT_pick_color,
     EVP_OT_copy_hex,
@@ -1056,7 +1056,7 @@ def register():
     kc = bpy.context.window_manager.keyconfigs.addon
     if kc is not None:
         km = kc.keymaps.new(name="Object Mode", space_type='EMPTY')
-        kmi = km.keymap_items.new(EVP_OT_reload_textures.bl_idname, 'R', 'PRESS', ctrl=True)
+        kmi = km.keymap_items.new(EVP_OT_refresh_viewport.bl_idname, 'R', 'PRESS', ctrl=True)
         addon_keymaps.append((km, kmi))
     bpy.types.Scene.evp_color = bpy.props.PointerProperty(type=EVP_ColorProps)
     # Stav nabírání – na WindowManageru, neukládá se do souboru
