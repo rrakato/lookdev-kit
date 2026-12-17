@@ -452,10 +452,9 @@ class OBJECT_OT_evp_copy_transform(bpy.types.Operator):
 
 
 def _restart_rendered_viewports(context):
-    """Cycles si textury drží v cache celé render session, takže samotný
-    reload se v Rendered viewportu neprojeví. Viewporty v Rendered módu
-    přepneme na Solid a po chvilce zpět – render session se založí znovu
-    a textury načte z disku."""
+    """Viewporty v Rendered módu přepne na Solid a po chvilce zpět, takže
+    se render session založí znovu (Cycles pak načte textury z disku).
+    Vrací počet přepnutých viewportů."""
     spaces = []
     for win in context.window_manager.windows:
         for area in win.screen.areas:
@@ -467,7 +466,7 @@ def _restart_rendered_viewports(context):
                     spaces.append(space)
                     area.tag_redraw()
     if not spaces:
-        return
+        return 0
 
     def restore():
         for space in spaces:
@@ -481,64 +480,19 @@ def _restart_rendered_viewports(context):
         return None
 
     bpy.app.timers.register(restore, first_interval=0.2)
+    return len(spaces)
 
 
 class EVP_OT_reload_textures(bpy.types.Operator):
-    """Reload all image textures used in the materials of the selected objects"""
+    """Restart the rendered viewports so changed textures show up (Ctrl+R in Object Mode)"""
     bl_idname = "evp.reload_textures"
     bl_label = "Reload Textures"
     bl_options = {'REGISTER'}
 
-    @classmethod
-    def poll(cls, context):
-        return len(context.selected_objects) > 0
-
     def execute(self, context):
-        # Projde materiály vybraných objektů včetně vnořených node groups,
-        # každý obrázek reloadne jen jednou.
-        images = set()
-        seen_trees = set()
-
-        def walk(tree):
-            if tree is None or tree in seen_trees:
-                return
-            seen_trees.add(tree)
-            for node in tree.nodes:
-                img = getattr(node, "image", None)
-                if isinstance(img, bpy.types.Image):
-                    images.add(img)
-                if node.type == 'GROUP':
-                    walk(node.node_tree)
-
-        materials = set()
-        for ob in context.selected_objects:
-            for slot in getattr(ob, "material_slots", ()):
-                mat = slot.material
-                if mat is not None and mat.use_nodes:
-                    materials.add(mat)
-                    walk(mat.node_tree)
-
-        count = 0
-        for img in images:
-            # Render Result / Viewer / generované obrázky nemají co načíst
-            if img.type != 'IMAGE' or img.source == 'GENERATED':
-                continue
-            img.reload()
-            img.update()
-            img.update_tag()
-            count += 1
-
-        # Dát depsgraphu vědět, že se materiály změnily (EEVEE / Material Preview)
-        for mat in materials:
-            mat.update_tag()
-            mat.node_tree.update_tag()
-        for tree in seen_trees:
-            tree.update_tag()
-
-        if count:
-            _restart_rendered_viewports(context)
-        _redraw_all(context)
-        self.report({'INFO'}, f"Reloaded {count} texture(s)")
+        n = _restart_rendered_viewports(context)
+        if not n:
+            self.report({'INFO'}, "No viewport in Rendered mode")
         return {'FINISHED'}
 
 
@@ -1092,9 +1046,18 @@ classes = (
 )
 
 
+addon_keymaps = []
+
+
 def register():
     for c in classes:
         bpy.utils.register_class(c)
+    # Ctrl+R jen v Object Mode – v Edit Mode zůstává Loop Cut
+    kc = bpy.context.window_manager.keyconfigs.addon
+    if kc is not None:
+        km = kc.keymaps.new(name="Object Mode", space_type='EMPTY')
+        kmi = km.keymap_items.new(EVP_OT_reload_textures.bl_idname, 'R', 'PRESS', ctrl=True)
+        addon_keymaps.append((km, kmi))
     bpy.types.Scene.evp_color = bpy.props.PointerProperty(type=EVP_ColorProps)
     # Stav nabírání – na WindowManageru, neukládá se do souboru
     bpy.types.WindowManager.evp_picking = bpy.props.EnumProperty(
@@ -1110,6 +1073,9 @@ def register():
 
 
 def unregister():
+    for km, kmi in addon_keymaps:
+        km.keymap_items.remove(kmi)
+    addon_keymaps.clear()
     if _on_render_complete in bpy.app.handlers.render_complete:
         bpy.app.handlers.render_complete.remove(_on_render_complete)
     del bpy.types.Scene.evp_render_ding
