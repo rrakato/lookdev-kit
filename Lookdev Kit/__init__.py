@@ -496,6 +496,99 @@ class EVP_OT_refresh_viewport(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# ---------------------------------------------------------------------------
+# Missing Files – dohledání chybějících souborů ve více složkách ze schránky
+# ---------------------------------------------------------------------------
+
+def _clipboard_paths(text):
+    """Cesty ze schránky: jedna na řádek, bez prázdných řádků, uvozovek a duplicit."""
+    paths = []
+    for line in text.splitlines():
+        line = line.strip().strip('"').strip("'").strip()
+        if line and line not in paths:
+            paths.append(line)
+    return paths
+
+
+def _missing_file_count():
+    """Kolik externích souborů (obrázky, knihovny, zvuky…) na disku chybí."""
+    n = 0
+    for coll in (bpy.data.images, bpy.data.libraries, bpy.data.movieclips,
+                 bpy.data.sounds, bpy.data.fonts, bpy.data.volumes, bpy.data.cache_files):
+        for idb in coll:
+            fp = getattr(idb, "filepath", "")
+            if not fp or getattr(idb, "packed_file", None) or getattr(idb, "packed_files", None):
+                continue
+            if getattr(idb, "source", 'FILE') in {'GENERATED', 'VIEWER'}:
+                continue
+            if fp == "<builtin>":
+                continue
+            path = bpy.path.abspath(fp, library=getattr(idb, "library", None))
+            if "<UDIM>" in path or "<UVTILE>" in path:
+                pattern = path.replace("<UDIM>", "*").replace("<UVTILE>", "*")
+                if glob.glob(pattern):
+                    continue
+            elif os.path.exists(path):
+                continue
+            n += 1
+    return n
+
+
+class EVP_OT_find_missing(bpy.types.Operator):
+    """Search folders from the clipboard (one path per line, subfolders included) for missing files"""
+    bl_idname = "evp.find_missing"
+    bl_label = "Find Missing Files"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    paths: bpy.props.StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+
+    def _list(self):
+        return [p for p in self.paths.split("\n") if p]
+
+    def invoke(self, context, event):
+        paths = _clipboard_paths(context.window_manager.clipboard)
+        if not paths:
+            self.report({'WARNING'}, "Clipboard is empty. Copy folder paths (one per line) first")
+            return {'CANCELLED'}
+        self.paths = "\n".join(paths)
+        return context.window_manager.invoke_props_dialog(
+            self, width=700, title="Find Missing Files", confirm_text="Search")
+
+    def draw(self, context):
+        layout = self.layout
+        paths = self._list()
+        missing = _missing_file_count()
+        layout.label(text=f"Missing files: {missing}",
+                     icon='ERROR' if missing else 'CHECKMARK')
+        layout.label(text=f"Folders from clipboard ({len(paths)}), subfolders included:")
+        col = layout.box().column(align=True)
+        for p in paths:
+            ok = os.path.isdir(p)
+            col.label(text=p if ok else f"{p}   (folder not found, skipped)",
+                      icon='FILE_FOLDER' if ok else 'ERROR')
+
+    def execute(self, context):
+        folders = [p for p in self._list() if os.path.isdir(p)]
+        if not folders:
+            self.report({'WARNING'}, "None of the folders exists")
+            return {'CANCELLED'}
+        before = _missing_file_count()
+        for folder in folders:
+            if not _missing_file_count():
+                break
+            # find_all=False: řeší jen soubory, které pořád chybí
+            bpy.ops.file.find_missing_files(directory=folder, find_all=False)
+        after = _missing_file_count()
+        found = max(before - after, 0)
+        skipped = len(self._list()) - len(folders)
+        msg = f"Found {found} file(s), still missing {after}"
+        if skipped:
+            msg += f", {skipped} folder(s) not found"
+        self.report({'WARNING'} if after else {'INFO'}, msg)
+        _redraw_all(context)
+        return {'FINISHED'}
+
+
 def draw_shortcuts(layout, context):
     row = layout.row(align=True)
     op = row.operator(OBJECT_OT_evp_copy_transform.bl_idname, text="Copy Location")
@@ -511,6 +604,8 @@ def draw_shortcuts(layout, context):
     op.center = 'BOUNDS'
     layout.operator(EVP_OT_refresh_viewport.bl_idname, text="Refresh Viewport",
                     icon='FILE_REFRESH')
+    layout.operator(EVP_OT_find_missing.bl_idname, text="Missing Files",
+                    icon='VIEWZOOM')
 
 
 def draw_ray_visibility(layout, context):
@@ -1038,6 +1133,7 @@ classes = (
     EVP_OT_set_format,
     OBJECT_OT_evp_copy_transform,
     EVP_OT_refresh_viewport,
+    EVP_OT_find_missing,
     EVP_ColorProps,
     EVP_OT_pick_color,
     EVP_OT_copy_hex,
